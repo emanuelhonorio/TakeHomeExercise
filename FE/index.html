@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="./styles.css">
+    <title>Movies Search</title>
+</head>
+<body>
+    <header>
+        <input type="text" id="search" class="search" placeholder="Search movie..." />
+    </header>
+    <main class="main-content">
+        <div id="error" class="error-message"></div>
+        <div id="movies-grid" class="movies-grid"></div>
+        <div id="loading" class="spinner" style="display: none;"></div>
+    </main>
+
+    <script>
+        const loadingElement = document.getElementById("loading");
+        const errorElement = document.getElementById("error");
+        const gridElement = document.getElementById("movies-grid")
+
+        // Adding debounce to search input (Optimization)
+        const input = document.getElementById("search");
+        input.addEventListener("input", debounce(search, 750));
+
+        function debounce(fn, delay) {
+            let timer;
+            return function (...args) {
+                clearTimeout(timer);
+                timer = setTimeout(() => fn.apply(this, args), delay);
+            };
+        }
+
+        function search(e) {
+            // clear screen
+            errorElement.innerHTML = "";
+            gridElement.innerHTML = "";
+
+            // pre validation
+            const value = e.target.value
+            if (value.trim().length < 3) {
+                errorElement.innerHTML = "Type at least 3 characters."
+                return;
+            };
+
+            // show loading and make HTTP request
+            loadingElement.style.display = "block"
+            fetch(`http://www.omdbapi.com/?s=${value}&apikey=d6fe8b1d`)
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error("Request Error: " + response.status);
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    // error handling
+                    if (data["Response"] != "True") {
+                        throw new Error(data["Error"] ?? "Unexpected error.");
+                    }
+
+                    // handle success: populate grid
+                    const arr = data?.["Search"]
+                    for (let item of arr) {
+                            gridElement.innerHTML += `
+                                <div class="movie" onmouseenter="loadMovie(this)" onclick="loadMovie(this)" data-movie-id="${item["imdbID"]}" data-loaded="false">
+                                    <div class="movie__poster" style="background-image: url(${item["Poster"]})">
+                                    </div>
+                                    <div class="movie__info">
+                                        <span class="movie__title">${item["Title"]}</span>
+                                        <span class="movie__type">${item["Type"]}</span>
+                                    </div>
+                                    <div class="movie__overlay">
+                                        <div class="spinner"></div>
+                                    </div>
+                                </div>`
+                    }
+                })
+                .catch(error => {
+                    console.error(error)
+                    errorElement.innerHTML = error.message ?? "Unexpected error."
+                }).finally(() => {
+                    // hide loading
+                    loadingElement.style.display = "none"
+                })
+        }
+
+        function loadMovie(movie) {
+            // Skip if already loaded (Optimization)
+            if (movie.dataset.loaded === "true" || movie.dataset.loaded === "processing") return;
+
+            movie.dataset.loaded = "processing";
+            const overlay = movie.querySelector(".movie__overlay");
+
+            // make HTTP request
+            fetch(`https://www.omdbapi.com/?i=${movie.dataset.movieId}&apikey=d6fe8b1d`)
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error("Request Error: " + response.status);
+                }
+                return response.json();
+            }).then(data => {
+                overlay.innerHTML = `
+                    <h3 class="movie__overlay-title">${data.Title}</h3>
+                    <p class="movie__overlay-date">${data.Released}</p>
+                    <p class="movie__overlay-detail">
+                        <span>Directors:</span> ${data.Director}
+                    </p>
+                    <p class="movie__overlay-detail">
+                        <span>Rating:</span> ${data.imdbRating}
+                    </p>`
+
+                    // Mark as loaded to avoid fetching again (Optimization)
+                    movie.dataset.loaded = "true";
+            });
+        }
+    
+    </script>
+</body>
+</html>
